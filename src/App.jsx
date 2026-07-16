@@ -17,6 +17,7 @@ const TYPES = [
 
 const TYPE_MAP = Object.fromEntries(TYPES.map((type) => [type.id, type]));
 const TYPE_ORDER = Object.fromEntries(TYPES.slice(1).map((type, index) => [type.id, index]));
+const OUTFITS_TYPE = { id: "outfits", label: "Outfits" };
 
 
 function readEdits() {
@@ -532,10 +533,81 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
   );
 }
 
+function OutfitViewer({ outfit, items, onClose }) {
+  const closeButtonRef = useRef(null);
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    document.body.classList.add("viewer-open");
+    closeButtonRef.current?.focus({ preventScroll: true });
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.classList.remove("viewer-open");
+    };
+  }, [onClose]);
+
+  const garments = (outfit.garmentIds || []).map((id) => items.find((item) => item.id === id)).filter(Boolean);
+  const occasions = Array.isArray(outfit.occasion) ? outfit.occasion : [];
+
+  return (
+    <div className="viewer-overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="viewer-entry">
+    <aside className="viewer has-modeled-image" role="dialog" aria-modal="true" aria-label="Selected outfit">
+      <button className="viewer-icon-close" type="button" onClick={onClose} aria-label="Close viewer" ref={closeButtonRef}>
+        <X size={24} weight="light" aria-hidden="true" />
+      </button>
+
+      <div className="modeled-hero">
+        <OptimizedImage
+          className="modeled-hero-photo"
+          src={outfit.image}
+          alt={`${outfit.name} outfit worn by a model`}
+          sizes="(max-width: 860px) 100vw, 520px"
+          breakpoints={[320, 480, 640, 800, 1040, 1280]}
+          quality={82}
+          priority
+        />
+        <div className="viewer-heading modeled-heading">
+          <div>
+            <h2>{outfit.name}</h2>
+          </div>
+        </div>
+      </div>
+
+      <div className="viewer-details outfit-details">
+        {!!occasions.length && (
+          <div className="detail-tags outfit-occasions">
+            {occasions.map((occasion) => <span key={occasion}>{occasion}</span>)}
+          </div>
+        )}
+        {outfit.reason && <p className="outfit-reason">{outfit.reason}</p>}
+        {!!garments.length && (
+          <ul className="outfit-garments">
+            {garments.map((garment) => (
+              <li key={garment.id}>
+                <img src={garment.thumbnail || garment.image} alt="" loading="lazy" decoding="async" />
+                <span>{garment.name}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </aside>
+    </div>
+    </div>
+  );
+}
+
 export function App() {
   const [items, setItems] = useState([]);
+  const [outfits, setOutfits] = useState([]);
   const [activeType, setActiveType] = useState("all");
   const [selectedId, setSelectedId] = useState(null);
+  const [selectedOutfitId, setSelectedOutfitId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -553,6 +625,11 @@ export function App() {
       })
       .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false));
+
+    fetch("/api/import/outfits", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : [])
+      .then((loadedOutfits) => setOutfits(Array.isArray(loadedOutfits) ? loadedOutfits.filter((outfit) => outfit.image) : []))
+      .catch(() => {});
   }, []);
 
   const selectedItem = items.find((item) => item.id === selectedId) || null;
@@ -571,7 +648,12 @@ export function App() {
   const chooseType = (typeId) => {
     setActiveType(typeId);
     setSelectedId(null);
+    setSelectedOutfitId(null);
   };
+
+  const navTypes = outfits.length ? [...TYPES, OUTFITS_TYPE] : TYPES;
+  const showingOutfits = activeType === "outfits";
+  const selectedOutfit = outfits.find((outfit) => outfit.id === selectedOutfitId) || null;
 
   const saveItem = (updatedItem) => {
     setItems((current) => current.map((item) => item.id === updatedItem.id ? updatedItem : item));
@@ -608,10 +690,14 @@ export function App() {
       <main className="gallery-pane">
         <header className="gallery-header">
           <div className="gallery-meta-row">
-            <p className="piece-count">{items.length} {items.length === 1 ? "piece" : "pieces"}</p>
+            <p className="piece-count">
+              {showingOutfits
+                ? `${outfits.length} ${outfits.length === 1 ? "outfit" : "outfits"}`
+                : `${items.length} ${items.length === 1 ? "piece" : "pieces"}`}
+            </p>
           </div>
           <nav className="category-nav" aria-label="Filter wardrobe by item type">
-            {TYPES.map((type) => (
+            {navTypes.map((type) => (
               <button
                 key={type.id}
                 type="button"
@@ -629,7 +715,28 @@ export function App() {
         {!error && loading && <p className="status">Loading wardrobe</p>}
         {!error && !loading && !items.length && <p className="status empty">Drop, paste, or add a photo to import your first piece.</p>}
 
-        {!!items.length && (
+        {showingOutfits ? (
+          <section className="gallery-grid" aria-label="Outfit looks">
+            {outfits.map((outfit) => (
+              <button
+                className={`gallery-item outfit-item${selectedOutfitId === outfit.id ? " selected" : ""}`}
+                type="button"
+                key={outfit.id}
+                onClick={() => setSelectedOutfitId(outfit.id)}
+                aria-label={`View ${outfit.name} outfit`}
+                aria-pressed={selectedOutfitId === outfit.id}
+                data-testid={`outfit-${outfit.id}`}
+              >
+                <OptimizedImage
+                  src={outfit.image}
+                  alt=""
+                  sizes="(max-width: 520px) calc(50vw - 16px), (max-width: 860px) calc(33vw - 18px), 180px"
+                  breakpoints={[120, 180, 240, 320, 480]}
+                />
+              </button>
+            ))}
+          </section>
+        ) : !!items.length && (
           <section className="gallery-grid" aria-label={`${TYPE_MAP[activeType]?.label || "All"} wardrobe items`}>
             {visibleItems.map((item) => (
               <GalleryItem
@@ -643,7 +750,8 @@ export function App() {
         )}
       </main>
 
-      {selectedItem && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem} />}
+      {selectedOutfit && <OutfitViewer outfit={selectedOutfit} items={items} onClose={() => setSelectedOutfitId(null)} />}
+      {selectedItem && !selectedOutfit && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem} />}
       <WardrobeImportFlow onGarmentApproved={addImportedItem} onModeledApproved={attachImportedModeledImage} />
     </div>
   );
