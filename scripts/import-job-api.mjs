@@ -6,6 +6,7 @@ import sharp from "sharp";
 const API_ROOT = "/api/import/jobs";
 const ASSET_ROOT = "/api/import/assets";
 const LIBRARY_ASSET_ROOT = "/api/import/library";
+const OUTFIT_ASSET_ROOT = "/api/import/outfits";
 const STAGES = new Set(["crop", "garment", "modeled"]);
 const DECISIONS = new Set(["approve", "reject"]);
 const PARTS = new Set(["upperbody", "wholebody_up", "lowerbody", "accessories_up", "shoes"]);
@@ -345,6 +346,8 @@ export function wardrobeImportApi(options = {}) {
   let jobsDir;
   let importedFile;
   let libraryAssetDir;
+  let outfitsFile;
+  let outfitAssetDir;
   const running = new Map();
   const setting = (name, fallback = "") => options.env?.[name] || process.env[name] || fallback;
   const apiBaseUrl = () => setting("OPENAI_API_BASE_URL", "https://api.openai.com/v1").replace(/\/$/, "");
@@ -381,6 +384,17 @@ export function wardrobeImportApi(options = {}) {
   async function loadImported() {
     try { return JSON.parse(await readFile(importedFile, "utf8")); }
     catch (error) { if (error.code === "ENOENT") return []; throw error; }
+  }
+
+  async function loadOutfits() {
+    let manifest;
+    try { manifest = JSON.parse(await readFile(outfitsFile, "utf8")); }
+    catch (error) { if (error.code === "ENOENT") return []; throw error; }
+    const outfits = Array.isArray(manifest?.outfits) ? manifest.outfits : [];
+    return outfits.map((outfit) => ({
+      ...outfit,
+      image: typeof outfit.image === "string" && outfit.image ? `${OUTFIT_ASSET_ROOT}/${path.basename(outfit.image)}` : null,
+    }));
   }
 
   async function persistImported(job, includeModeled = false) {
@@ -496,6 +510,17 @@ export function wardrobeImportApi(options = {}) {
       }
       if (url.pathname === "/api/import/config" && req.method === "GET") {
         return json(res, 200, await setupStatus());
+      }
+      if (url.pathname === "/api/import/outfits" && req.method === "GET") {
+        return json(res, 200, await loadOutfits());
+      }
+      const outfitAssetMatch = url.pathname.match(/^\/api\/import\/outfits\/([\w.-]+)$/i);
+      if (outfitAssetMatch && req.method === "GET") {
+        const file = path.join(outfitAssetDir, path.basename(outfitAssetMatch[1]));
+        await stat(file);
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("Cache-Control", "public, max-age=300");
+        return res.end(await readFile(file));
       }
       const wardrobeDeleteMatch = url.pathname.match(/^\/api\/import\/wardrobe\/(import-[a-f0-9-]{36})$/i);
       if (wardrobeDeleteMatch && req.method === "DELETE") {
@@ -670,6 +695,8 @@ export function wardrobeImportApi(options = {}) {
       jobsDir = path.join(dataDir, "jobs");
       importedFile = path.join(dataDir, "library.json");
       libraryAssetDir = path.join(dataDir, "imported");
+      outfitsFile = path.join(dataDir, "outfits.json");
+      outfitAssetDir = path.join(dataDir, "outfit-images");
       await mkdir(jobsDir, { recursive: true });
       await mkdir(libraryAssetDir, { recursive: true });
       const ids = await readdir(jobsDir).catch(() => []);
