@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: "0.0.0.0",
-      allowedHosts: ["terminal.local"],
+      allowedHosts: ["terminal.local", "accepted-wren-suitably.ngrok-free.app"],
       warmup: {
         clientFiles: ["./src/main.jsx"],
       },
